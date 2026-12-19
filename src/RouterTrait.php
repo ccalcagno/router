@@ -2,6 +2,9 @@
 
 namespace CoffeeCode\Router;
 
+use CoffeeCode\Router\Contracts\ControllerInterface;
+use CoffeeCode\Router\Contracts\MiddlewareInterface;
+
 /**
  * Trait RouterTrait
  * @package CoffeeCode\Router
@@ -22,23 +25,23 @@ trait RouterTrait
 
     /**
      * @param string $method
-     * @param string $route
+     * @param string $path
      * @param callable|string $handler
      * @param string|null $name
      * @param array|string|null $middleware
      */
     protected function addRoute(
         string $method,
-        string $route,
+        string $path,
         callable|string $handler,
         ?string $name = null,
         array|string|null $middleware = null
     ): void {
-        $route = rtrim($route, "/");
+        $path = rtrim($path, "/");
 
         $removeGroupFromPath = $this->group ? str_replace($this->group, "", $this->path) : $this->path;
         $pathAssoc = trim($removeGroupFromPath, "/");
-        $routeAssoc = trim($route, "/");
+        $routeAssoc = trim($path, "/");
 
         preg_match_all("~\{\s* ([a-zA-Z_][a-zA-Z0-9_-]*) \}~x", $routeAssoc, $keys, PREG_SET_ORDER);
         $routeDiff = array_values(array_diff_assoc(explode("/", $pathAssoc), explode("/", $routeAssoc)));
@@ -49,24 +52,26 @@ trait RouterTrait
             $this->data[$key[1]] = ($routeDiff[$offset++] ?? null);
         }
 
-        $route = (!$this->group ? $route : "/{$this->group}{$route}");
+        $path = (!$this->group ? $path : "/{$this->group}{$path}");
         $data = $this->data;
         $namespace = $this->namespace;
-        $middleware = $middleware ?? (!empty($this->middleware[$this->group]) ? $this->middleware[$this->group] : null);
-        $router = function () use ($method, $handler, $data, $route, $name, $namespace, $middleware) {
-            return [
-                "route" => $route,
-                "name" => $name,
-                "method" => $method,
-                "middlewares" => $middleware,
-                "handler" => $this->handler($handler, $namespace),
-                "action" => $this->action($handler),
-                "data" => $data
-            ];
-        };
+        $middleware = $middleware ?? (
+            !empty($this->middleware[$this->group])
+            ? $this->middleware[$this->group]
+            : null
+        );
 
-        $route = preg_replace('~{([^}]*)}~', "([^/]+)", $route);
-        $this->routes[$method][$route] = $router();
+        $route = new Route(
+            path: $path,
+            name: $name,
+            method: $method,
+            middlewares: $middleware ?? [],
+            handler: $this->handler($handler, $namespace),
+            action: $this->action($handler),
+            data: $data,
+        );
+
+        $this->routes->add($route);
     }
 
     /**
@@ -107,36 +112,41 @@ trait RouterTrait
      */
     private function execute(): bool
     {
-        if ($this->route) {
-            if (!$this->middleware()) {
-                return false;
-            }
+        if ($this->route === null) {
+            $this->error = self::NOT_FOUND;
+            return false;
+        }
 
-            if (is_callable($this->route['handler'])) {
-                call_user_func($this->route['handler'], ($this->route['data'] ?? []), $this);
-                return true;
-            }
+        if (!$this->middleware()) {
+            return false;
+        }
 
-            $controller = $this->route['handler'];
-            $method = $this->route['action'];
+        if (is_callable($this->route->handler)) {
+            call_user_func($this->route->handler, ($this->route->data ?? []), $this);
+            return true;
+        }
 
-            if (class_exists($controller)) {
-                $newController = new $controller($this);
-                if (method_exists($controller, $method)) {
-                    $newController->$method(($this->route['data'] ?? []));
-                    return true;
-                }
+        $controller = $this->route->handler;
+        $method = $this->route->action;
 
-                $this->error = self::METHOD_NOT_ALLOWED;
-                return false;
-            }
-
+        if (!class_exists($controller)) {
             $this->error = self::BAD_REQUEST;
             return false;
         }
 
-        $this->error = self::NOT_FOUND;
-        return false;
+        if (!is_subclass_of($controller, ControllerInterface::class)) {
+            $this->error = self::BAD_REQUEST;
+            return false;
+        }
+
+        $instance = new $controller($this);
+        if (!method_exists($controller, $method)) {
+            $this->error = self::METHOD_NOT_ALLOWED;
+            return false;
+        }
+
+        $instance->$method(($this->route->data ?? []));
+        return true;
     }
 
     /**
@@ -144,27 +154,32 @@ trait RouterTrait
      */
     private function middleware(): bool
     {
-        if (empty($this->route["middlewares"])) {
+        if (empty($this->route->middlewares)) {
             return true;
         }
 
         $middlewares = is_array(
-            $this->route["middlewares"]
-        ) ? $this->route["middlewares"] : [$this->route["middlewares"]];
+            $this->route->middlewares
+        ) ? $this->route->middlewares : [$this->route->middlewares];
 
         foreach ($middlewares as $middleware) {
-            if (class_exists($middleware)) {
-                $newMiddleware = new $middleware;
-                if (method_exists($newMiddleware, "handle")) {
-                    if (!$newMiddleware->handle($this)) {
-                        return false;
-                    }
-                } else {
-                    $this->error = self::METHOD_NOT_ALLOWED;
-                    return false;
-                }
-            } else {
+            if (!class_exists($middleware)) {
                 $this->error = self::NOT_IMPLEMENTED;
+                return false;
+            }
+
+            if (!is_subclass_of($middleware, MiddlewareInterface::class)) {
+                $this->error = self::NOT_IMPLEMENTED;
+                return false;
+            }
+
+            $instance = new $middleware;
+            if (!method_exists($instance, "handle")) {
+                $this->error = self::METHOD_NOT_ALLOWED;
+                return false;
+            }
+
+            if (!$instance->handle($this)) {
                 return false;
             }
         }
@@ -192,13 +207,13 @@ trait RouterTrait
     }
 
     /**
-     * @param array $route_item
+     * @param Route $route_item
      * @param array|null $data
      * @return string|null
      */
-    private function treat(array $route_item, ?array $data = null): ?string
+    private function treat(Route $route_item, ?array $data = null): ?string
     {
-        $route = $route_item["route"];
+        $route = $route_item->path;
         if (!empty($data)) {
             $arguments = [];
             $params = [];

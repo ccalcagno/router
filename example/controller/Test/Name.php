@@ -1,24 +1,23 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Test;
 
-use CoffeeCode\Router\Router;
+use CoffeeCode\Router\Contracts\ControllerInterface;
+use CoffeeCode\Router\Contracts\RouterInterface;
 
-class Name
+class Name implements ControllerInterface
 {
-    /** @var Router */
-    private Router $router;
-
-    public function __construct($router)
+    public function __construct(private RouterInterface $router)
     {
-        $this->router = $router;
         $params = ["category" => 23213, "page" => 2];
 
         echo "<p>Named routes:</p>";
         echo "<nav>
-            <a href='{$this->router->route("name.home")}'>Home</a> | 
-            <a href='{$this->router->route("name.hello")}'>Hello</a> | 
-            <a href='{$this->router->route("name.params", $params)}'>Params</a> | 
+            <a href='{$this->router->route("name.home")}'>Home</a> |
+            <a href='{$this->router->route("name.hello")}'>Hello</a> |
+            <a href='{$this->router->route("name.params",$params)}'>Params</a> |
             <a href='{$this->router->route("name.redirect")}'>Redirect Back</a>
         </nav>";
     }

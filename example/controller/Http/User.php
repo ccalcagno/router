@@ -1,12 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Http;
 
-use CoffeeCode\Router\Router;
+use CoffeeCode\Router\Contracts\MiddlewareInterface;
+use CoffeeCode\Router\Contracts\RouterInterface;
 
-class User
+class User implements MiddlewareInterface
 {
-    public function handle(Router $router): bool
+    public function handle(RouterInterface $router): bool
     {
         echo "<p><i>O middleware <b>User</b> foi executado!</i></p>";
 

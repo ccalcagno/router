@@ -2,13 +2,15 @@
 
 namespace CoffeeCode\Router;
 
+use CoffeeCode\Router\Contracts\RouterInterface;
+
 /**
  * Class CoffeeCode Dispatch
  *
  * @author Robson V. Leite <https://github.com/robsonvleite>
  * @package CoffeeCode\Router
  */
-abstract class Dispatch
+abstract class Dispatch implements RouterInterface
 {
     use RouterTrait;
 
@@ -21,11 +23,11 @@ abstract class Dispatch
     /** @var string */
     protected string $path;
 
-    /** @var array|null */
-    protected ?array $route = null;
+    /** @var Route|null */
+    protected ?Route $route = null;
 
-    /** @var array */
-    protected array $routes;
+    /** @var RouteCollection */
+    protected RouteCollection $routes;
 
     /** @var string */
     protected string $separator;
@@ -57,6 +59,7 @@ abstract class Dispatch
         $this->path = rtrim((filter_input(INPUT_GET, "route", FILTER_DEFAULT) ?? "/"), "/");
         $this->separator = ($separator ?? ":");
         $this->httpMethod = $_SERVER['REQUEST_METHOD'] ?? "GET";
+        $this->routes = new RouteCollection();
     }
 
     /**
@@ -74,14 +77,13 @@ abstract class Dispatch
      */
     public function route(string $name, ?array $data = null): ?string
     {
-        foreach ($this->routes as $http_verb) {
-            foreach ($http_verb as $route_item) {
-                if (!empty($route_item["name"]) && $route_item["name"] == $name) {
-                    return $this->treat($route_item, $data);
-                }
-            }
+        $route = $this->routes->findByName($name);
+
+        if ($route === null) {
+            return null;
         }
-        return null;
+
+        return $this->treat($route, $data);
     }
 
     /**
@@ -124,7 +126,7 @@ abstract class Dispatch
                 "group" => $this->group,
                 "path" => $this->path
             ],
-            $this->route ?? []
+            $this->route?->toArray() ?? []
         );
     }
 
@@ -140,8 +142,12 @@ abstract class Dispatch
      * @param string $route
      * @param array|null $data
      */
-    public function redirect(string $route, ?array $data = null): void
-    {
+    public function redirect(
+        string $route,
+        ?array $data = null,
+        int $status = 302,
+        bool $allowExternal = false
+    ): never {
         if ($name = $this->route($route, $data)) {
             header("Location: {$name}");
             exit;
@@ -170,14 +176,14 @@ abstract class Dispatch
      */
     public function dispatch(): bool
     {
-        if (empty($this->routes) || empty($this->routes[$this->httpMethod])) {
+        if ($this->routes->isEmpty() || !$this->routes->hasMethod($this->httpMethod)) {
             $this->error = self::NOT_IMPLEMENTED;
             return false;
         }
 
         $this->route = null;
-        foreach ($this->routes[$this->httpMethod] as $key => $route) {
-            if (preg_match("~^" . $key . "$~", $this->path, $found)) {
+        foreach ($this->routes->findByMethod($this->httpMethod) as $route) {
+            if (preg_match("~^" . $route->pattern . "$~", $this->path, $found)) {
                 $this->route = $route;
             }
         }
