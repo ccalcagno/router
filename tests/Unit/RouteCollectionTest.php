@@ -6,7 +6,6 @@ namespace Tests\Unit;
 
 use CoffeeCode\Router\Route;
 use CoffeeCode\Router\RouteCollection;
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -34,11 +33,11 @@ final class RouteCollectionTest extends TestCase
     {
         $collection = new RouteCollection();
 
-        $collection->add($this->createRoute());
+        $collection->add($this->createRoute(name: 'users.index'));
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(\InvalidArgumentException::class);
 
-        $collection->add($this->createRoute());
+        $collection->add($this->createRoute(name: 'users.show'));
     }
 
     /**
@@ -79,7 +78,7 @@ final class RouteCollectionTest extends TestCase
 
         $collection->add($this->createRoute());
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(\InvalidArgumentException::class);
 
         $collection->add(
             $this->createRoute(

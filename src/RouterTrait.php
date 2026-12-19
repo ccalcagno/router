@@ -65,7 +65,7 @@ trait RouterTrait
             path: $path,
             name: $name,
             method: $method,
-            middlewares: $middleware ?? [],
+            middlewares: $middleware,
             handler: $this->handler($handler, $namespace),
             action: $this->action($handler),
             data: $data,
