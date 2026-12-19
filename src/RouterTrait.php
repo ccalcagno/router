@@ -8,6 +8,18 @@ namespace CoffeeCode\Router;
  */
 trait RouterTrait
 {
+    /** @const int Bad Request */
+    public const BAD_REQUEST = 400;
+
+    /** @const int Not Found */
+    public const NOT_FOUND = 404;
+
+    /** @const int Method Not Allowed */
+    public const METHOD_NOT_ALLOWED = 405;
+
+    /** @const int Not Implemented */
+    public const NOT_IMPLEMENTED = 501;
+
     /**
      * @param string $method
      * @param string $route
@@ -19,8 +31,8 @@ trait RouterTrait
         string $method,
         string $route,
         callable|string $handler,
-        string $name = null,
-        array|string $middleware = null
+        ?string $name = null,
+        array|string|null $middleware = null
     ): void {
         $route = rtrim($route, "/");
 
@@ -184,7 +196,7 @@ trait RouterTrait
      * @param array|null $data
      * @return string|null
      */
-    private function treat(array $route_item, array $data = null): ?string
+    private function treat(array $route_item, ?array $data = null): ?string
     {
         $route = $route_item["route"];
         if (!empty($data)) {
@@ -208,7 +220,7 @@ trait RouterTrait
      * @param array|null $params
      * @return string
      */
-    private function process(string $route, array $arguments, array $params = null): string
+    private function process(string $route, array $arguments, ?array $params = null): string
     {
         $params = (!empty($params) ? "?" . http_build_query($params) : null);
         return str_replace(array_keys($arguments), array_values($arguments), $route) . "{$params}";

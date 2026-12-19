@@ -385,7 +385,7 @@ pasta de exemplo. De uma atenção para o campo _method, ele pode ser do tipo hi
 $curl = curl_init();
 
 curl_setopt_array($curl, array(
-  CURLOPT_URL => "http://localhost/coffeecode/router/example/spoofing/",
+  CURLOPT_URL => "http://localhost/coffecode/router/example/spoofing/",
   CURLOPT_RETURNTRANSFER => true,
   CURLOPT_ENCODING => "",
   CURLOPT_MAXREDIRS => 10,

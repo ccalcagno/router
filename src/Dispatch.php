@@ -45,18 +45,6 @@ abstract class Dispatch
     /** @var int */
     protected ?int $error = null;
 
-    /** @const int Bad Request */
-    public const BAD_REQUEST = 400;
-
-    /** @const int Not Found */
-    public const NOT_FOUND = 404;
-
-    /** @const int Method Not Allowed */
-    public const METHOD_NOT_ALLOWED = 405;
-
-    /** @const int Not Implemented */
-    public const NOT_IMPLEMENTED = 501;
-
     /**
      * Dispatch constructor.
      *
@@ -68,7 +56,7 @@ abstract class Dispatch
         $this->projectUrl = (substr($projectUrl, "-1") == "/" ? substr($projectUrl, 0, -1) : $projectUrl);
         $this->path = rtrim((filter_input(INPUT_GET, "route", FILTER_DEFAULT) ?? "/"), "/");
         $this->separator = ($separator ?? ":");
-        $this->httpMethod = $_SERVER['REQUEST_METHOD'];
+        $this->httpMethod = $_SERVER['REQUEST_METHOD'] ?? "GET";
     }
 
     /**
@@ -84,7 +72,7 @@ abstract class Dispatch
      * @param array|null $data
      * @return string|null
      */
-    public function route(string $name, array $data = null): ?string
+    public function route(string $name, ?array $data = null): ?string
     {
         foreach ($this->routes as $http_verb) {
             foreach ($http_verb as $route_item) {
@@ -110,7 +98,7 @@ abstract class Dispatch
      * @param null|string $group
      * @return Dispatch
      */
-    public function group(?string $group, array|string $middleware = null): Dispatch
+    public function group(?string $group, array|string|null $middleware = null): Dispatch
     {
         $this->group = ($group ? trim($group, "/") : null);
         $this->middleware = $middleware ? [$this->group => $middleware] : null;
@@ -152,7 +140,7 @@ abstract class Dispatch
      * @param string $route
      * @param array|null $data
      */
-    public function redirect(string $route, array $data = null): void
+    public function redirect(string $route, ?array $data = null): void
     {
         if ($name = $this->route($route, $data)) {
             header("Location: {$name}");

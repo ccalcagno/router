@@ -17,12 +17,23 @@
       "role": "Developer"
     }
   ],
-  "require": {
-    "php": ">=8.0"
+  "scripts": {
+    "test": "phpunit"
   },
   "autoload": {
     "psr-4": {
       "CoffeeCode\\Router\\": "src"
     }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Tests\\": "tests/"
+    }
+  },
+  "require": {
+    "php": "^8.5"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^13.5"
   }
 }
