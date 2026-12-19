@@ -11,7 +11,7 @@ final class Route
     public readonly ?string $name;
     public readonly array $middlewares;
     public readonly \Closure|string $handler;
-    public readonly \Closure|string $action;
+    public readonly ?string $action;
     public readonly array $data;
     public readonly string $pattern;
 
@@ -21,7 +21,7 @@ final class Route
         ?string $name,
         array|string|null $middlewares,
         callable|string $handler,
-        callable|string $action,
+        ?string $action,
         array $data,
     ) {
         $this->method = $this->normalizeMethod($method);
@@ -29,7 +29,7 @@ final class Route
         $this->name = $this->normalizeName($name);
         $this->middlewares = $this->normalizeMiddlewares($middlewares);
         $this->handler = is_string($handler) ? $handler : \Closure::fromCallable($handler);
-        $this->action = is_string($action) ? $action : \Closure::fromCallable($action);
+        $this->action = $action;
         $this->data = $data;
         $this->pattern = preg_replace('~{([^}]*)}~', "([^/]+)", $path);
     }
@@ -48,7 +48,7 @@ final class Route
         ];
     }
 
-    public function normalizeMethod(string $method): string
+    private function normalizeMethod(string $method): string
     {
         $method = strtoupper(trim($method));
 
