@@ -397,7 +397,7 @@ abstract class Dispatch implements RouterInterface
     /**
      * @param Route $route
      * @param array|null $data
-     * @return string|null
+     * @return string
      */
     private function treat(Route $route, ?array $data = null): string
     {

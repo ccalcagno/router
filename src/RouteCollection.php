@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace CoffeeCode\Router;
 
+/**
+ * @implements \IteratorAggregate<int, Route>
+ */
 final class RouteCollection implements \IteratorAggregate, \Countable
 {
     /**
@@ -94,7 +97,7 @@ final class RouteCollection implements \IteratorAggregate, \Countable
     /**
      * Retorna todas as rotas registradas.
      *
-     *  @return \Traversable<Route>
+     *  @return \Traversable<int, Route>
      */
     public function getIterator(): \Traversable
     {
