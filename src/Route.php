@@ -12,8 +12,8 @@ final class Route
     public readonly array $middlewares;
     public readonly \Closure|string $handler;
     public readonly ?string $action;
-    public readonly array $data;
     public readonly string $pattern;
+    public readonly array $params;
 
     public function __construct(
         string $method,
@@ -22,7 +22,6 @@ final class Route
         array|string|null $middlewares,
         callable|string $handler,
         ?string $action,
-        array $data,
     ) {
         $this->method = $this->normalizeMethod($method);
         $this->path = $this->normalizePath($path);
@@ -30,8 +29,9 @@ final class Route
         $this->middlewares = $this->normalizeMiddlewares($middlewares);
         $this->handler = is_string($handler) ? $handler : \Closure::fromCallable($handler);
         $this->action = $action;
-        $this->data = $data;
         $this->pattern = preg_replace('~{([^}]*)}~', "([^/]+)", $path);
+        preg_match_all('~{([^}]*)}~', $path, $names);
+        $this->params = array_map('trim', $names[1]);
     }
 
     /** Formato array usado por Dispatch::current(). */

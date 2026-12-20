@@ -140,7 +140,7 @@ abstract class Dispatch implements RouterInterface
                 "group" => $this->group,
                 "path" => $this->path
             ],
-            $this->route?->toArray() ?? []
+            $this->route?->toArray($this->data ?? []) ?? []
         );
     }
 
@@ -190,19 +190,37 @@ abstract class Dispatch implements RouterInterface
      */
     public function dispatch(): bool
     {
+        $this->formSpoofing();
+
         if ($this->routes->isEmpty() || !$this->routes->hasMethod($this->httpMethod)) {
             $this->error = self::NOT_IMPLEMENTED;
             return false;
         }
 
         $this->route = null;
+        $matches = [];
         foreach ($this->routes->findByMethod($this->httpMethod) as $route) {
             if (preg_match("~^" . $route->pattern . "$~", $this->path, $found)) {
                 $this->route = $route;
+                $matches = $found;
             }
         }
 
+        if ($this->route !== null) {
+            $this->data = $this->buildData($this->route, $matches);
+        }
+
         return $this->execute();
+    }
+
+    private function buildData(Route $route, array $matches): array
+    {
+        $params = [];
+        foreach ($route->params as $i => $name) {
+            $params[$name] = $matches[$i + 1] ?? null;
+        }
+
+        return array_merge($this->data ?? [], $params);
     }
 
     /**
@@ -220,22 +238,7 @@ abstract class Dispatch implements RouterInterface
         array|string|null $middleware = null
     ): void {
         $path = rtrim($path, "/");
-
-        $removeGroupFromPath = $this->group ? str_replace($this->group, "", $this->path) : $this->path;
-        $pathAssoc = trim($removeGroupFromPath, "/");
-        $routeAssoc = trim($path, "/");
-
-        preg_match_all("~\{\s* ([a-zA-Z_][a-zA-Z0-9_-]*) \}~x", $routeAssoc, $keys, PREG_SET_ORDER);
-        $routeDiff = array_values(array_diff_assoc(explode("/", $pathAssoc), explode("/", $routeAssoc)));
-
-        $this->formSpoofing();
-        $offset = 0;
-        foreach ($keys as $key) {
-            $this->data[$key[1]] = ($routeDiff[$offset++] ?? null);
-        }
-
         $path = (!$this->group ? $path : "/{$this->group}{$path}");
-        $data = $this->data;
         $namespace = $this->namespace;
         $middleware = $middleware ?? (
             !empty($this->middleware[$this->group])
@@ -250,7 +253,6 @@ abstract class Dispatch implements RouterInterface
             middlewares: $middleware,
             handler: $this->handler($handler, $namespace),
             action: $this->action($handler),
-            data: $data,
         );
 
         $this->routes->add($route);
@@ -261,9 +263,9 @@ abstract class Dispatch implements RouterInterface
      */
     private function formSpoofing(): void
     {
-        $post = filter_input_array(INPUT_POST, FILTER_DEFAULT);
+        $post = filter_input_array(INPUT_POST, FILTER_DEFAULT) ?: [];
 
-        if (!empty($post['_method']) && in_array($post['_method'], ["PUT", "PATCH", "DELETE"])) {
+        if (!empty($post['_method']) && in_array($post['_method'], ["PUT", "PATCH", "DELETE"], true)) {
             $this->httpMethod = $post['_method'];
             $this->data = $post;
 
@@ -272,14 +274,14 @@ abstract class Dispatch implements RouterInterface
         }
 
         if ($this->httpMethod == "POST") {
-            $this->data = filter_input_array(INPUT_POST, FILTER_DEFAULT);
+            $this->data = $post;
 
             unset($this->data["_method"]);
             return;
         }
 
         if (in_array($this->httpMethod, ["PUT", "PATCH", "DELETE"]) && !empty($_SERVER['CONTENT_LENGTH'])) {
-            parse_str(file_get_contents('php://input', false, null, 0, $_SERVER['CONTENT_LENGTH']), $putPatch);
+            parse_str(file_get_contents('php://input', false, null, 0, (int) $_SERVER['CONTENT_LENGTH']), $putPatch);
             $this->data = $putPatch;
 
             unset($this->data["_method"]);
@@ -304,7 +306,7 @@ abstract class Dispatch implements RouterInterface
         }
 
         if ($this->route->handler instanceof \Closure) {
-            call_user_func($this->route->handler, ($this->route->data ?? []), $this);
+            call_user_func($this->route->handler, ($this->data ?? []), $this);
             return true;
         }
 
@@ -327,7 +329,7 @@ abstract class Dispatch implements RouterInterface
             return false;
         }
 
-        $instance->$method(($this->route->data ?? []));
+        $instance->$method(($this->data ?? []));
         return true;
     }
 
