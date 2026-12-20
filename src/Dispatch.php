@@ -303,7 +303,7 @@ abstract class Dispatch implements RouterInterface
             return false;
         }
 
-        if (is_callable($this->route->handler)) {
+        if ($this->route->handler instanceof \Closure) {
             call_user_func($this->route->handler, ($this->route->data ?? []), $this);
             return true;
         }
@@ -336,15 +336,7 @@ abstract class Dispatch implements RouterInterface
      */
     private function middleware(): bool
     {
-        if (empty($this->route->middlewares)) {
-            return true;
-        }
-
-        $middlewares = is_array(
-            $this->route->middlewares
-        ) ? $this->route->middlewares : [$this->route->middlewares];
-
-        foreach ($middlewares as $middleware) {
+        foreach ($this->route->middlewares as $middleware) {
             if (!class_exists($middleware)) {
                 $this->error = self::NOT_IMPLEMENTED;
                 return false;
