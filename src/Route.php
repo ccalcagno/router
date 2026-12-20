@@ -6,6 +6,8 @@ namespace CoffeeCode\Router;
 
 final class Route
 {
+    public const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
     public readonly string $method;
     public readonly string $path;
     public readonly ?string $name;
@@ -29,13 +31,14 @@ final class Route
         $this->middlewares = $this->normalizeMiddlewares($middlewares);
         $this->handler = is_string($handler) ? $handler : \Closure::fromCallable($handler);
         $this->action = $action;
-        $this->pattern = preg_replace('~{([^}]*)}~', "([^/]+)", $path);
+        $this->pattern = $this->buildPattern($this->path);
+
         preg_match_all('~{([^}]*)}~', $path, $names);
         $this->params = array_map('trim', $names[1]);
     }
 
     /** Formato array usado por Dispatch::current(). */
-    public function toArray(array $data = []): array
+    public function toArray(): array
     {
         return [
             'route' => $this->path,
@@ -44,7 +47,6 @@ final class Route
             'middlewares' => $this->middlewares,
             'handler' => $this->handler,
             'action' => $this->action,
-            'data' => $data,
         ];
     }
 
@@ -52,7 +54,7 @@ final class Route
     {
         $method = strtoupper(trim($method));
 
-        if (!in_array($method, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE',], true)) {
+        if (!in_array($method, self::METHODS, true)) {
             throw new \InvalidArgumentException(
                 sprintf(
                     'Método HTTP "%s" inválido.',
@@ -66,6 +68,12 @@ final class Route
 
     private function normalizePath(string $path): string
     {
+        if ($path !== '' && $path[0] !== '/') {
+            throw new \InvalidArgumentException(
+                sprintf('O caminho da rota "%s" deve começar com "/".', $path)
+            );
+        }
+
         if (preg_match('/[\x00-\x1F\x7F]/', $path) !== 0) {
             throw new \InvalidArgumentException(
                 'O caminho da rota é inválido.'
@@ -121,5 +129,20 @@ final class Route
         }
 
         return $middlewares;
+    }
+
+    /** Escapa o texto literal e troca cada {param} por um grupo de captura. */
+    private function buildPattern(string $path): string
+    {
+        $parts = preg_split('~({[^}]*})~', $path, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+        $pattern = '';
+
+        foreach ($parts as $part) {
+            $pattern .= preg_match('~^{[^}]*}$~', $part) === 1
+                ? '([^/]+)'
+                : preg_quote($part, '~');
+        }
+
+        return $pattern;
     }
 }

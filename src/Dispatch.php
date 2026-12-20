@@ -16,39 +16,27 @@ use CoffeeCode\Router\Contracts\RouterInterface;
  */
 abstract class Dispatch implements RouterInterface
 {
-    /** @var string */
     protected string $projectUrl;
 
-    /** @var string */
     protected string $httpMethod;
 
-    /** @var string */
     protected string $path;
 
-    /** @var Route|null */
     protected ?Route $route = null;
 
-    /** @var RouteCollection */
     protected RouteCollection $routes;
 
-    /** @var string */
     protected string $separator;
 
-    /** @var string|null */
     protected ?string $namespace = null;
 
-    /** @var string|null */
     protected ?string $group = null;
 
-    /** @var array|null */
-    protected ?array $middleware = null;
+    protected array|string|null $groupMiddleware = null;
 
-    /** @var array|null */
     protected ?array $data = null;
 
-    /** @var int */
     protected ?int $error = null;
-
     /** @const int Bad Request */
     public const BAD_REQUEST = 400;
 
@@ -69,8 +57,10 @@ abstract class Dispatch implements RouterInterface
      */
     public function __construct(string $projectUrl, ?string $separator = ":")
     {
-        $this->projectUrl = substr($projectUrl, -1) == "/" ? substr($projectUrl, 0, -1) : $projectUrl;
-        $this->path = rtrim((filter_input(INPUT_GET, "route", FILTER_DEFAULT) ?? "/"), "/");
+        $route = filter_input(INPUT_GET, "route", FILTER_DEFAULT);
+
+        $this->projectUrl = rtrim($projectUrl, "/");
+        $this->path = rtrim(is_string($route) ? $route : "/", "/");
         $this->separator = ($separator ?? ":");
         $this->httpMethod = $_SERVER['REQUEST_METHOD'] ?? "GET";
         $this->routes = new RouteCollection();
@@ -81,7 +71,7 @@ abstract class Dispatch implements RouterInterface
      */
     public function __debugInfo()
     {
-        return $this->routes;
+        return ['routes' => $this->routes->all()];
     }
 
     /**
@@ -117,7 +107,7 @@ abstract class Dispatch implements RouterInterface
     public function group(?string $group, array|string|null $middleware = null): Dispatch
     {
         $this->group = ($group ? trim($group, "/") : null);
-        $this->middleware = $middleware ? [$this->group => $middleware] : null;
+        $this->groupMiddleware = $middleware ?: null;
         return $this;
     }
 
@@ -138,9 +128,10 @@ abstract class Dispatch implements RouterInterface
             [
                 "namespace" => $this->namespace,
                 "group" => $this->group,
-                "path" => $this->path
+                "path" => $this->path,
+                "data" => $this->data ?? [],
             ],
-            $this->route?->toArray($this->data ?? []) ?? []
+            $this->route?->toArray() ?? []
         );
     }
 
@@ -162,18 +153,32 @@ abstract class Dispatch implements RouterInterface
         int $status = 302,
         bool $allowExternal = false
     ): never {
-        if ($name = $this->route($route, $data)) {
-            header("Location: {$name}");
-            exit;
+        if ($status < 300 || $status > 399) {
+            throw new \InvalidArgumentException(
+                sprintf('Status de redirecionamento inválido: %d.', $status)
+            );
         }
 
-        if (filter_var($route, FILTER_VALIDATE_URL)) {
-            header("Location: {$route}");
-            exit;
+        $url = $this->route($route, $data);
+
+        if ($url === null) {
+            $isAbsolute = preg_match('~^https?://~i', $route) === 1
+                && filter_var($route, FILTER_VALIDATE_URL) !== false;
+
+            if ($isAbsolute) {
+                if (!$allowExternal && !str_starts_with($route, $this->projectUrl)) {
+                    throw new \InvalidArgumentException(
+                        'Redirecionamento para URL externa não permitido.'
+                    );
+                }
+
+                $url = $route;
+            } else {
+                $url = $this->projectUrl . "/" . ltrim($route, "/");
+            }
         }
 
-        $route = (substr($route, 0, 1) == "/" ? $route : "/{$route}");
-        header("Location: {$this->projectUrl}{$route}");
+        header("Location: {$url}", true, $status);
         exit;
     }
 
@@ -190,25 +195,32 @@ abstract class Dispatch implements RouterInterface
      */
     public function dispatch(): bool
     {
+        $this->route = null;
+        $this->error = null;
+
         $this->formSpoofing();
 
-        if ($this->routes->isEmpty() || !$this->routes->hasMethod($this->httpMethod)) {
+        if (!in_array($this->httpMethod, Route::METHODS, true)) {
             $this->error = self::NOT_IMPLEMENTED;
             return false;
         }
 
-        $this->route = null;
         $matches = [];
         foreach ($this->routes->findByMethod($this->httpMethod) as $route) {
-            if (preg_match("~^" . $route->pattern . "$~", $this->path, $found)) {
+            if (preg_match($this->regex($route), $this->path, $matches) === 1) {
                 $this->route = $route;
-                $matches = $found;
+                break;
             }
         }
 
-        if ($this->route !== null) {
-            $this->data = $this->buildData($this->route, $matches);
+        if ($this->route === null) {
+            $this->error = $this->existsForOtherMethod()
+                ? self::METHOD_NOT_ALLOWED
+                : self::NOT_FOUND;
+            return false;
         }
+
+        $this->data = $this->buildData($this->route, $matches);
 
         return $this->execute();
     }
@@ -237,25 +249,38 @@ abstract class Dispatch implements RouterInterface
         ?string $name = null,
         array|string|null $middleware = null
     ): void {
-        $path = rtrim($path, "/");
-        $path = (!$this->group ? $path : "/{$this->group}{$path}");
-        $namespace = $this->namespace;
-        $middleware = $middleware ?? (
-            !empty($this->middleware[$this->group])
-            ? $this->middleware[$this->group]
-            : null
-        );
+        $path = rtrim("/" . ltrim($path, "/"), "/");
+        $path = ($this->group === null ? $path : "/{$this->group}{$path}");
 
         $route = new Route(
             path: $path,
             name: $name,
             method: $method,
-            middlewares: $middleware,
-            handler: $this->handler($handler, $namespace),
+            middlewares: $middleware ?? $this->groupMiddleware,
+            handler: $this->handler($handler, $this->namespace),
             action: $this->action($handler),
         );
 
         $this->routes->add($route);
+    }
+
+    private function regex(Route $route): string
+    {
+        return "~^" . $route->pattern . "$~D";
+    }
+
+    private function existsForOtherMethod(): bool
+    {
+        foreach ($this->routes as $route) {
+            if (
+                $route->method !== $this->httpMethod
+                && preg_match($this->regex($route), $this->path) === 1
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -296,35 +321,30 @@ abstract class Dispatch implements RouterInterface
      */
     private function execute(): bool
     {
-        if ($this->route === null) {
-            $this->error = self::NOT_FOUND;
-            return false;
-        }
-
         if (!$this->middleware()) {
             return false;
         }
 
         if ($this->route->handler instanceof \Closure) {
-            call_user_func($this->route->handler, ($this->data ?? []), $this);
+            call_user_func($this->route->handler, $this->data ?? [], $this);
             return true;
         }
 
         $controller = $this->route->handler;
         $method = $this->route->action;
 
-        if (!class_exists($controller)) {
+        if (!class_exists($controller) || !is_subclass_of($controller, ControllerInterface::class)) {
             $this->error = self::BAD_REQUEST;
             return false;
         }
 
-        if (!is_subclass_of($controller, ControllerInterface::class)) {
-            $this->error = self::BAD_REQUEST;
+        if ($method === null || str_starts_with($method, "__")) {
+            $this->error = self::METHOD_NOT_ALLOWED;
             return false;
         }
 
         $instance = new $controller($this);
-        if (!method_exists($controller, $method)) {
+        if (!method_exists($controller, $method) || !is_callable([$instance, $method])) {
             $this->error = self::METHOD_NOT_ALLOWED;
             return false;
         }
@@ -339,22 +359,12 @@ abstract class Dispatch implements RouterInterface
     private function middleware(): bool
     {
         foreach ($this->route->middlewares as $middleware) {
-            if (!class_exists($middleware)) {
-                $this->error = self::NOT_IMPLEMENTED;
-                return false;
-            }
-
-            if (!is_subclass_of($middleware, MiddlewareInterface::class)) {
+            if (!class_exists($middleware) || !is_subclass_of($middleware, MiddlewareInterface::class)) {
                 $this->error = self::NOT_IMPLEMENTED;
                 return false;
             }
 
             $instance = new $middleware;
-            if (!method_exists($instance, "handle")) {
-                $this->error = self::METHOD_NOT_ALLOWED;
-                return false;
-            }
-
             if (!$instance->handle($this)) {
                 return false;
             }
@@ -385,37 +395,27 @@ abstract class Dispatch implements RouterInterface
     }
 
     /**
-     * @param Route $route_item
+     * @param Route $route
      * @param array|null $data
      * @return string|null
      */
-    private function treat(Route $route_item, ?array $data = null): ?string
+    private function treat(Route $route, ?array $data = null): string
     {
-        $route = $route_item->path;
-        if (!empty($data)) {
-            $arguments = [];
-            $params = [];
-            foreach ($data as $key => $value) {
-                if (!strstr($route, "{{$key}}")) {
-                    $params[$key] = $value;
-                }
-                $arguments["{{$key}}"] = $value;
+        $path = $route->path;
+        $arguments = [];
+        $params = [];
+
+        foreach ($data ?? [] as $key => $value) {
+            if (str_contains($path, "{{$key}}")) {
+                $arguments["{{$key}}"] = rawurlencode((string) $value);
+            } else {
+                $params[$key] = $value;
             }
-            $route = $this->process($route, $arguments, $params);
         }
 
-        return "{$this->projectUrl}{$route}";
-    }
+        $path = str_replace(array_keys($arguments), array_values($arguments), $path);
+        $query = $params ? "?" . http_build_query($params) : "";
 
-    /**
-     * @param string $route
-     * @param array $arguments
-     * @param array|null $params
-     * @return string
-     */
-    private function process(string $route, array $arguments, ?array $params = null): string
-    {
-        $params = (!empty($params) ? "?" . http_build_query($params) : null);
-        return str_replace(array_keys($arguments), array_values($arguments), $route) . "{$params}";
+        return "{$this->projectUrl}{$path}{$query}";
     }
 }

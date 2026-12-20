@@ -109,7 +109,7 @@ final class RouteCollection implements \IteratorAggregate, \Countable
         foreach ($this->routes as $route) {
             if (
                 $route->method === $newRoute->method
-                && $route->path === $newRoute->path
+                && $route->pattern === $newRoute->pattern
             ) {
                 throw new \InvalidArgumentException(
                     sprintf(
